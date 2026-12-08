@@ -310,6 +310,35 @@ func (c *PurchaseOrderController) Unpaid(w http.ResponseWriter, r *http.Request)
 	jsonValue(w, http.StatusOK, map[string]any{"purchase_orders": rows, "total": total})
 }
 
+func (c *PurchaseOrderController) UnpaidBills(w http.ResponseWriter, r *http.Request) {
+	page, err := parsePositiveQueryInt(r, "page", 1)
+	if err != nil {
+		errorJSON(w, http.StatusBadRequest, "page must be a positive integer")
+		return
+	}
+	perPage, err := parsePositiveQueryInt(r, "per_page", 10)
+	if err != nil || perPage > 100 {
+		errorJSON(w, http.StatusBadRequest, "per_page must be an integer between 1 and 100")
+		return
+	}
+
+	rows, count, grandTotal, err := c.service.UnpaidBills(page, perPage)
+	if err != nil {
+		errorJSON(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	jsonValue(w, http.StatusOK, map[string]any{
+		"data": rows,
+		"meta": map[string]int64{
+			"page":        int64(page),
+			"per_page":    int64(perPage),
+			"total":       count,
+			"total_pages": (count + int64(perPage) - 1) / int64(perPage),
+		},
+		"summary": map[string]int64{"grand_total": grandTotal},
+	})
+}
+
 func (c *PurchaseOrderController) Report(w http.ResponseWriter, r *http.Request) {
 	from, err := time.Parse("2006-01-02", r.URL.Query().Get("from"))
 	if err != nil {
@@ -327,6 +356,18 @@ func (c *PurchaseOrderController) Report(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	jsonValue(w, http.StatusOK, map[string]any{"from": from.Format("2006-01-02"), "to": to.Format("2006-01-02"), "suppliers": totals})
+}
+
+func parsePositiveQueryInt(r *http.Request, name string, defaultValue int) (int, error) {
+	value := r.URL.Query().Get(name)
+	if value == "" {
+		return defaultValue, nil
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil || parsed < 1 {
+		return 0, errors.New("value must be a positive integer")
+	}
+	return parsed, nil
 }
 
 func (c *PurchaseOrderController) repositoryError(w http.ResponseWriter, err error) {

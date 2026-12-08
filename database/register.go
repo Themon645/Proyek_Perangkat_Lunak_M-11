@@ -114,6 +114,9 @@ func Register(dsn string, autoMigrate bool) (*gorm.DB, error) {
 	); err != nil {
 		return nil, err
 	}
+	if err := migrateUnpaidBillIndexes(database); err != nil {
+		return nil, err
+	}
 	if err := database.Exec(`
 		DO $$
 		BEGIN
@@ -143,4 +146,21 @@ func Register(dsn string, autoMigrate bool) (*gorm.DB, error) {
 		return nil, err
 	}
 	return database, nil
+}
+
+func migrateUnpaidBillIndexes(db *gorm.DB) error {
+	indexes := []string{
+		`CREATE INDEX IF NOT EXISTS idx_po_unpaid_bill_filter
+			ON purchase_orders (payment, status, created_at DESC, id)
+			WHERE deleted_at IS NULL`,
+		`CREATE INDEX IF NOT EXISTS idx_poi_unpaid_bill_order
+			ON purchase_order_items (purchase_order_uuid)
+			WHERE deleted_at IS NULL`,
+	}
+	for _, index := range indexes {
+		if err := db.Exec(index).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }

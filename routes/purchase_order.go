@@ -18,6 +18,7 @@ func RegisterPurchaseOrderRoutes(route *http.ServeMux, service *application.Purc
 	route.HandleFunc("POST /purchase-orders", handler.Create)
 	route.HandleFunc("GET /purchase-orders/approved", handler.Approved)
 	route.HandleFunc("GET /purchase-orders/unpaid", handler.Unpaid)
+	route.HandleFunc("GET /v1/finance/unpaid-bills", handler.UnpaidBills)
 	route.HandleFunc("GET /purchase-orders/{id}", handler.Find)
 	route.HandleFunc("GET /purchase-orders/{id}/receipts", handler.ReceiptHistory)
 	route.HandleFunc("POST /purchase-orders/{id}/receipts", handler.Receive)

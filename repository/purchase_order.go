@@ -16,6 +16,14 @@ import (
 
 var ErrNotFound = gorm.ErrRecordNotFound
 
+func unpaidBillScope(db *gorm.DB) *gorm.DB {
+	return db.Where(
+		"purchase_orders.status IN ? AND purchase_orders.payment = ?",
+		[]string{common.StatusReceived, common.StatusReceivedPartial},
+		common.PaymentUnpaid,
+	)
+}
+
 type PurchaseOrderRepository struct {
 	db *gorm.DB
 }
@@ -366,6 +374,44 @@ type UnpaidRow struct {
 	ID       string `json:"id"`
 	Supplier string `json:"supplier"`
 	Total    int64  `json:"total"`
+}
+
+type UnpaidBillRow struct {
+	ID        string    `json:"id"`
+	Supplier  string    `json:"supplier"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+	Total     int64     `json:"total"`
+}
+
+func (r *PurchaseOrderRepository) UnpaidBills(page, perPage int) ([]UnpaidBillRow, int64, int64, error) {
+	var count int64
+	if err := r.db.Model(&model.PurchaseOrder{}).Scopes(unpaidBillScope).Count(&count).Error; err != nil {
+		return nil, 0, 0, err
+	}
+
+	billQuery := r.db.Model(&model.PurchaseOrder{}).
+		Scopes(unpaidBillScope).
+		Select("purchase_orders.id, purchase_orders.supplier, purchase_orders.status, purchase_orders.created_at, COALESCE(SUM(purchase_order_items.received * purchase_order_items.unit_cost), 0) AS total").
+		Joins("LEFT JOIN purchase_order_items ON purchase_order_items.purchase_order_uuid = purchase_orders.uuid AND purchase_order_items.deleted_at IS NULL").
+		Group("purchase_orders.uuid, purchase_orders.id, purchase_orders.supplier, purchase_orders.status, purchase_orders.created_at")
+
+	var grandTotal int64
+	if err := r.db.Table("(?) AS unpaid_bills", billQuery).
+		Select("COALESCE(SUM(total), 0)").
+		Scan(&grandTotal).Error; err != nil {
+		return nil, 0, 0, err
+	}
+
+	rows := make([]UnpaidBillRow, 0, perPage)
+	if err := billQuery.
+		Order("purchase_orders.created_at DESC, purchase_orders.id ASC").
+		Limit(perPage).
+		Offset((page - 1) * perPage).
+		Scan(&rows).Error; err != nil {
+		return nil, 0, 0, err
+	}
+	return rows, count, grandTotal, nil
 }
 
 func (r *PurchaseOrderRepository) Unpaid() ([]UnpaidRow, int64, error) {

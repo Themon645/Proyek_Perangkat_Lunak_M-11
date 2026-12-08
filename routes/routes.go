@@ -37,14 +37,15 @@ func Register(service *application.PurchaseOrderService) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"success": true,
-			"message": "M11 Procurement API Serverless on Vercel is online",
+			"success":  true,
+			"message":  "M11 Procurement API Serverless on Vercel is online",
 			"database": "PostgreSQL (Neon)",
 			"endpoints": []string{
 				"/health",
 				"/purchase-orders",
 				"/purchase-orders/approved",
 				"/purchase-orders/unpaid",
+				"/api/v1/finance/unpaid-bills",
 				"/reports/procurement",
 				"/goods-receipts",
 			},

@@ -415,6 +415,65 @@ paths:
                     format: int64
                     example: 6500000
 
+  /api/v1/finance/unpaid-bills:
+    get:
+      tags: [Finance]
+      summary: Mendapatkan daftar PO belum lunas dengan paginasi
+      description: >
+        Menampilkan PO berstatus received atau received partial yang payment-nya unpaid.
+        Grand total dihitung dari seluruh PO yang memenuhi kriteria, bukan hanya halaman aktif.
+      parameters:
+        - in: query
+          name: page
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - in: query
+          name: per_page
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: Daftar tagihan, metadata paginasi, dan grand total seluruh tagihan
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, summary]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UnpaidBill'
+                  meta:
+                    type: object
+                    required: [page, per_page, total, total_pages]
+                    properties:
+                      page:
+                        type: integer
+                      per_page:
+                        type: integer
+                      total:
+                        type: integer
+                        format: int64
+                      total_pages:
+                        type: integer
+                  summary:
+                    type: object
+                    required: [grand_total]
+                    properties:
+                      grand_total:
+                        type: integer
+                        format: int64
+        '400':
+          description: Parameter paginasi tidak valid
+        '500':
+          $ref: '#/components/responses/ServerError'
+
   /goods-receipts:
     get:
       tags: [Goods Receipts]
@@ -1001,6 +1060,28 @@ components:
           type: string
           format: date-time
           example: '2026-11-12T11:00:00Z'
+
+    UnpaidBill:
+      type: object
+      required: [id, supplier, status, created_at, total]
+      properties:
+        id:
+          type: string
+          example: PO-2026-003
+        supplier:
+          type: string
+          example: PT Pasundan Mega Elektrik
+        status:
+          type: string
+          enum: [received, received partial]
+        created_at:
+          type: string
+          format: date-time
+        total:
+          type: integer
+          format: int64
+          description: SUM(received * unit_cost) untuk item PO.
+          example: 26750000
 
     ValidationError:
       type: object
