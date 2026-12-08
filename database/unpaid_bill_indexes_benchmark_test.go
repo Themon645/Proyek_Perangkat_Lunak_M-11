@@ -79,8 +79,7 @@ func BenchmarkUnpaidBillsLargeDataset(b *testing.B) {
 
 	repo := repository.NewPurchaseOrderRepository(tx)
 	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		start := time.Now()
 		rows, count, grandTotal, err := repo.UnpaidBills(1, 50)
 		elapsed := time.Since(start)
