@@ -586,6 +586,63 @@ paths:
         '201':
           description: Dokumen GRN berhasil dicatat
 
+  /api/v1/reports/procurement-summary/export.xlsx:
+    get:
+      tags: [Reports]
+      summary: Unduh laporan pengadaan dalam format Excel
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Berkas XLSX
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+
+  /api/v1/reports/procurement-summary/export.pdf:
+    get:
+      tags: [Reports]
+      summary: Unduh laporan pengadaan dalam format PDF
+      parameters:
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Berkas PDF formal
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+
+  /api/v1/reports/procurement-summary:
+    get:
+      tags: [Reports]
+      summary: Rekapitulasi belanja pengadaan per supplier
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Rekapitulasi total belanja PO diterima
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
   /reports/procurement:
     get:
       tags: [Reports]

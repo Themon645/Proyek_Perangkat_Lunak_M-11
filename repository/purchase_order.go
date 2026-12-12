@@ -435,17 +435,26 @@ func (r *PurchaseOrderRepository) Unpaid() ([]UnpaidRow, int64, error) {
 }
 
 func (r *PurchaseOrderRepository) Report(from, to time.Time) (map[string]int64, error) {
-	var orders []model.PurchaseOrder
-	if err := r.db.Preload("Items").
-		Where("received_at >= ? AND received_at < ?", from, to.Add(24*time.Hour)).
-		Find(&orders).Error; err != nil {
+	type supplierTotal struct {
+		Supplier string
+		Total    int64
+	}
+	var rows []supplierTotal
+	if err := r.db.Table("purchase_orders").
+		Select("purchase_orders.supplier, COALESCE(SUM(purchase_order_items.received * purchase_order_items.unit_cost), 0) AS total").
+		Joins("JOIN purchase_order_items ON purchase_order_items.purchase_order_uuid = purchase_orders.uuid").
+		Where("purchase_orders.status = ?", common.StatusReceived).
+		Where("purchase_orders.received_at >= ? AND purchase_orders.received_at < ?", from, to.Add(24*time.Hour)).
+		Where("purchase_orders.deleted_at IS NULL").
+		Where("purchase_order_items.deleted_at IS NULL").
+		Group("purchase_orders.supplier").
+		Order("purchase_orders.supplier").
+		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	totals := map[string]int64{}
-	for _, po := range orders {
-		for _, item := range po.Items {
-			totals[po.Supplier] += int64(item.Received) * item.UnitCost
-		}
+	for _, row := range rows {
+		totals[row.Supplier] = row.Total
 	}
 	return totals, nil
 }

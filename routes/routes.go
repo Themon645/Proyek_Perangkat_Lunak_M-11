@@ -47,6 +47,9 @@ func Register(service *application.PurchaseOrderService) http.Handler {
 				"/purchase-orders/unpaid",
 				"/api/v1/finance/unpaid-bills",
 				"/reports/procurement",
+				"/api/v1/reports/procurement-summary",
+				"/api/v1/reports/procurement-summary/export.xlsx",
+				"/api/v1/reports/procurement-summary/export.pdf",
 				"/goods-receipts",
 			},
 		})
