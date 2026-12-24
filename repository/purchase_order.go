@@ -384,32 +384,121 @@ type UnpaidBillRow struct {
 	Total     int64     `json:"total"`
 }
 
+type UnpaidBillsFilter struct {
+	Supplier  string
+	Status    string
+	From      *time.Time
+	To        *time.Time
+	MinTotal  *int64
+	MaxTotal  *int64
+	SortBy    string
+	SortOrder string
+}
+
 func (r *PurchaseOrderRepository) UnpaidBills(page, perPage int) ([]UnpaidBillRow, int64, int64, error) {
-	var count int64
-	if err := r.db.Model(&model.PurchaseOrder{}).Scopes(unpaidBillScope).Count(&count).Error; err != nil {
-		return nil, 0, 0, err
+	return r.UnpaidBillsFiltered(page, perPage, UnpaidBillsFilter{})
+}
+
+func unpaidBillOrderClause(sortBy, sortOrder string, wrapped bool) string {
+	idCol := "purchase_orders.id"
+	supplierCol := "purchase_orders.supplier"
+	createdCol := "purchase_orders.created_at"
+	if wrapped {
+		idCol = "id"
+		supplierCol = "supplier"
+		createdCol = "created_at"
+	}
+
+	dir := "DESC"
+	if strings.EqualFold(strings.TrimSpace(sortOrder), "asc") {
+		dir = "ASC"
+	}
+
+	switch strings.ToLower(strings.TrimSpace(sortBy)) {
+	case "nomor_po":
+		return idCol + " " + dir
+	case "supplier":
+		return supplierCol + " " + dir + ", " + idCol + " ASC"
+	case "tanggal", "jatuh_tempo":
+		return createdCol + " " + dir + ", " + idCol + " ASC"
+	case "total":
+		return "total " + dir + ", " + idCol + " ASC"
+	default:
+		return createdCol + " DESC, " + idCol + " ASC"
+	}
+}
+
+func (r *PurchaseOrderRepository) UnpaidBillsFiltered(page, perPage int, filter UnpaidBillsFilter) ([]UnpaidBillRow, int64, int64, error) {
+	baseScope := func(db *gorm.DB) *gorm.DB {
+		q := unpaidBillScope(db)
+		if s := strings.TrimSpace(filter.Supplier); s != "" {
+			q = q.Where("LOWER(purchase_orders.supplier) LIKE LOWER(?)", "%"+s+"%")
+		}
+		if st := strings.TrimSpace(filter.Status); st != "" {
+			q = q.Where("LOWER(purchase_orders.status) = LOWER(?)", st)
+		}
+		if filter.From != nil {
+			q = q.Where("purchase_orders.created_at >= ?", *filter.From)
+		}
+		if filter.To != nil {
+			q = q.Where("purchase_orders.created_at < ?", filter.To.Add(24*time.Hour))
+		}
+		return q
 	}
 
 	billQuery := r.db.Model(&model.PurchaseOrder{}).
-		Scopes(unpaidBillScope).
+		Scopes(baseScope).
 		Select("purchase_orders.id, purchase_orders.supplier, purchase_orders.status, purchase_orders.created_at, COALESCE(SUM(purchase_order_items.received * purchase_order_items.unit_cost), 0) AS total").
 		Joins("LEFT JOIN purchase_order_items ON purchase_order_items.purchase_order_uuid = purchase_orders.uuid AND purchase_order_items.deleted_at IS NULL").
 		Group("purchase_orders.uuid, purchase_orders.id, purchase_orders.supplier, purchase_orders.status, purchase_orders.created_at")
 
+	hasTotalRange := filter.MinTotal != nil || filter.MaxTotal != nil
+	wrappedQuery := func() *gorm.DB {
+		q := r.db.Table("(?) AS unpaid_bills", billQuery)
+		if filter.MinTotal != nil {
+			q = q.Where("total >= ?", *filter.MinTotal)
+		}
+		if filter.MaxTotal != nil {
+			q = q.Where("total <= ?", *filter.MaxTotal)
+		}
+		return q
+	}
+
+	var count int64
+	if !hasTotalRange {
+		if err := r.db.Model(&model.PurchaseOrder{}).Scopes(baseScope).Count(&count).Error; err != nil {
+			return nil, 0, 0, err
+		}
+	} else {
+		if err := wrappedQuery().Count(&count).Error; err != nil {
+			return nil, 0, 0, err
+		}
+	}
+
 	var grandTotal int64
-	if err := r.db.Table("(?) AS unpaid_bills", billQuery).
+	if err := wrappedQuery().
 		Select("COALESCE(SUM(total), 0)").
 		Scan(&grandTotal).Error; err != nil {
 		return nil, 0, 0, err
 	}
 
 	rows := make([]UnpaidBillRow, 0, perPage)
-	if err := billQuery.
-		Order("purchase_orders.created_at DESC, purchase_orders.id ASC").
-		Limit(perPage).
-		Offset((page - 1) * perPage).
-		Scan(&rows).Error; err != nil {
-		return nil, 0, 0, err
+	if !hasTotalRange {
+		if err := billQuery.
+			Order(unpaidBillOrderClause(filter.SortBy, filter.SortOrder, false)).
+			Limit(perPage).
+			Offset((page - 1) * perPage).
+			Scan(&rows).Error; err != nil {
+			return nil, 0, 0, err
+		}
+	} else {
+		if err := wrappedQuery().
+			Order(unpaidBillOrderClause(filter.SortBy, filter.SortOrder, true)).
+			Limit(perPage).
+			Offset((page - 1) * perPage).
+			Scan(&rows).Error; err != nil {
+			return nil, 0, 0, err
+		}
 	}
 	return rows, count, grandTotal, nil
 }
@@ -434,19 +523,25 @@ func (r *PurchaseOrderRepository) Unpaid() ([]UnpaidRow, int64, error) {
 	return rows, total, nil
 }
 
-func (r *PurchaseOrderRepository) Report(from, to time.Time) (map[string]int64, error) {
+func (r *PurchaseOrderRepository) Report(from, to time.Time, supplier ...string) (map[string]int64, error) {
 	type supplierTotal struct {
 		Supplier string
 		Total    int64
 	}
 	var rows []supplierTotal
-	if err := r.db.Table("purchase_orders").
+	query := r.db.Table("purchase_orders").
 		Select("purchase_orders.supplier, COALESCE(SUM(purchase_order_items.received * purchase_order_items.unit_cost), 0) AS total").
 		Joins("JOIN purchase_order_items ON purchase_order_items.purchase_order_uuid = purchase_orders.uuid").
 		Where("purchase_orders.status = ?", common.StatusReceived).
 		Where("purchase_orders.received_at >= ? AND purchase_orders.received_at < ?", from, to.Add(24*time.Hour)).
 		Where("purchase_orders.deleted_at IS NULL").
-		Where("purchase_order_items.deleted_at IS NULL").
+		Where("purchase_order_items.deleted_at IS NULL")
+	if len(supplier) > 0 {
+		if name := strings.TrimSpace(supplier[0]); name != "" {
+			query = query.Where("LOWER(purchase_orders.supplier) = LOWER(?)", name)
+		}
+	}
+	if err := query.
 		Group("purchase_orders.supplier").
 		Order("purchase_orders.supplier").
 		Scan(&rows).Error; err != nil {

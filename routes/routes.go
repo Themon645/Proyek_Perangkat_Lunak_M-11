@@ -47,6 +47,8 @@ func Register(service *application.PurchaseOrderService) http.Handler {
 				"/purchase-orders/unpaid",
 				"/api/v1/finance/unpaid-bills",
 				"/reports/procurement",
+				"/reports/procurement/export",
+				"/api/v1/reports/procurement/export",
 				"/api/v1/reports/procurement-summary",
 				"/api/v1/reports/procurement-summary/export.xlsx",
 				"/api/v1/reports/procurement-summary/export.pdf",
@@ -135,6 +137,7 @@ func Register(service *application.PurchaseOrderService) http.Handler {
 
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept")
+		w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition")
 
 		// 2. Preflight OPTIONS Request Handling
 		if r.Method == http.MethodOptions {

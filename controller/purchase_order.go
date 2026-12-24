@@ -18,6 +18,7 @@ import (
 	"m11/common/helper"
 	"m11/dto"
 	"m11/model"
+	"m11/repository"
 	"m11/resource"
 
 	"github.com/google/uuid"
@@ -326,7 +327,55 @@ func (c *PurchaseOrderController) UnpaidBills(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	rows, count, grandTotal, err := c.service.UnpaidBills(page, perPage)
+	q := r.URL.Query()
+	filter := repository.UnpaidBillsFilter{
+		Supplier:  strings.TrimSpace(q.Get("supplier")),
+		Status:    strings.TrimSpace(q.Get("status")),
+		SortBy:    strings.TrimSpace(q.Get("sort_by")),
+		SortOrder: strings.TrimSpace(q.Get("sort_order")),
+	}
+	if fromText := strings.TrimSpace(q.Get("from")); fromText != "" {
+		parsedFrom, err := time.Parse("2006-01-02", fromText)
+		if err != nil {
+			writeErrorJSON(w, http.StatusBadRequest, "INVALID_DATE_RANGE", "Rentang tanggal tidak valid. Pastikan format YYYY-MM-DD dan tanggal awal tidak melebihi tanggal akhir.", nil)
+			return
+		}
+		filter.From = &parsedFrom
+	}
+	if toText := strings.TrimSpace(q.Get("to")); toText != "" {
+		parsedTo, err := time.Parse("2006-01-02", toText)
+		if err != nil {
+			writeErrorJSON(w, http.StatusBadRequest, "INVALID_DATE_RANGE", "Rentang tanggal tidak valid. Pastikan format YYYY-MM-DD dan tanggal awal tidak melebihi tanggal akhir.", nil)
+			return
+		}
+		filter.To = &parsedTo
+	}
+	if filter.From != nil && filter.To != nil && filter.From.After(*filter.To) {
+		writeErrorJSON(w, http.StatusBadRequest, "INVALID_DATE_RANGE", "Rentang tanggal tidak valid. Pastikan format YYYY-MM-DD dan tanggal awal tidak melebihi tanggal akhir.", nil)
+		return
+	}
+	if minText := strings.TrimSpace(q.Get("min_total")); minText != "" {
+		val, err := strconv.ParseInt(minText, 10, 64)
+		if err != nil || val < 0 {
+			errorJSON(w, http.StatusBadRequest, "min_total must be a non-negative integer")
+			return
+		}
+		filter.MinTotal = &val
+	}
+	if maxText := strings.TrimSpace(q.Get("max_total")); maxText != "" {
+		val, err := strconv.ParseInt(maxText, 10, 64)
+		if err != nil || val < 0 {
+			errorJSON(w, http.StatusBadRequest, "max_total must be a non-negative integer")
+			return
+		}
+		filter.MaxTotal = &val
+	}
+	if filter.MinTotal != nil && filter.MaxTotal != nil && *filter.MinTotal > *filter.MaxTotal {
+		errorJSON(w, http.StatusBadRequest, "min_total must not exceed max_total")
+		return
+	}
+
+	rows, count, grandTotal, err := c.service.UnpaidBillsFiltered(page, perPage, filter)
 	if err != nil {
 		errorJSON(w, http.StatusInternalServerError, err.Error())
 		return
@@ -344,23 +393,12 @@ func (c *PurchaseOrderController) UnpaidBills(w http.ResponseWriter, r *http.Req
 }
 
 func (c *PurchaseOrderController) Report(w http.ResponseWriter, r *http.Request) {
-	fromText := strings.TrimSpace(r.URL.Query().Get("from"))
-	toText := strings.TrimSpace(r.URL.Query().Get("to"))
-	from, err := time.Parse("2006-01-02", fromText)
-	if err != nil {
-		errorJSON(w, http.StatusBadRequest, "from must use YYYY-MM-DD")
+	from, to, ok := c.reportPeriod(w, r)
+	if !ok {
 		return
 	}
-	to, err := time.Parse("2006-01-02", toText)
-	if err != nil {
-		errorJSON(w, http.StatusBadRequest, "to must use YYYY-MM-DD")
-		return
-	}
-	if from.After(to) {
-		errorJSON(w, http.StatusBadRequest, "from must not be after to")
-		return
-	}
-	totals, err := c.service.Report(from, to)
+	supplier := strings.TrimSpace(r.URL.Query().Get("supplier"))
+	totals, err := c.service.Report(from, to, supplier)
 	if err != nil {
 		errorJSON(w, http.StatusInternalServerError, err.Error())
 		return
@@ -369,43 +407,49 @@ func (c *PurchaseOrderController) Report(w http.ResponseWriter, r *http.Request)
 }
 
 func (c *PurchaseOrderController) Export(w http.ResponseWriter, r *http.Request) {
+	var format string
+	switch {
+	case strings.HasSuffix(r.URL.Path, ".pdf"):
+		format = "pdf"
+	case strings.HasSuffix(r.URL.Path, ".xlsx"):
+		format = "excel"
+	default:
+		format = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	}
+	if format != "excel" && format != "pdf" {
+		writeErrorJSON(w, http.StatusBadRequest, "INVALID_EXPORT_FORMAT", "Format ekspor harus berupa 'excel' atau 'pdf'.", nil)
+		return
+	}
 	from, to, ok := c.reportPeriod(w, r)
 	if !ok {
 		return
 	}
-	totals, err := c.service.Report(from, to)
+	supplier := strings.TrimSpace(r.URL.Query().Get("supplier"))
+	totals, err := c.service.Report(from, to, supplier)
 	if err != nil {
 		errorJSON(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if r.URL.Path[len(r.URL.Path)-4:] == ".pdf" {
-		c.exportPDF(w, from, to, totals)
+	if format == "pdf" {
+		c.exportPDF(w, from, to, totals, supplier)
 		return
 	}
-	c.exportExcel(w, from, to, totals)
+	c.exportExcel(w, from, to, totals, supplier)
 }
 
 func (c *PurchaseOrderController) reportPeriod(w http.ResponseWriter, r *http.Request) (time.Time, time.Time, bool) {
 	fromText := strings.TrimSpace(r.URL.Query().Get("from"))
 	toText := strings.TrimSpace(r.URL.Query().Get("to"))
-	from, err := time.Parse("2006-01-02", fromText)
-	if err != nil {
-		errorJSON(w, http.StatusBadRequest, "from must use YYYY-MM-DD")
-		return time.Time{}, time.Time{}, false
-	}
-	to, err := time.Parse("2006-01-02", toText)
-	if err != nil {
-		errorJSON(w, http.StatusBadRequest, "to must use YYYY-MM-DD")
-		return time.Time{}, time.Time{}, false
-	}
-	if from.After(to) {
-		errorJSON(w, http.StatusBadRequest, "from must not be after to")
+	from, errFrom := time.Parse("2006-01-02", fromText)
+	to, errTo := time.Parse("2006-01-02", toText)
+	if errFrom != nil || errTo != nil || from.After(to) {
+		writeErrorJSON(w, http.StatusBadRequest, "INVALID_DATE_RANGE", "Rentang tanggal tidak valid. Pastikan format YYYY-MM-DD dan tanggal awal tidak melebihi tanggal akhir.", nil)
 		return time.Time{}, time.Time{}, false
 	}
 	return from, to, true
 }
 
-func (c *PurchaseOrderController) exportExcel(w http.ResponseWriter, from, to time.Time, totals map[string]int64) {
+func (c *PurchaseOrderController) exportExcel(w http.ResponseWriter, from, to time.Time, totals map[string]int64, supplierFilter ...string) {
 	book := excelize.NewFile()
 	sheet := "Laporan Pengadaan"
 	_ = book.SetSheetName("Sheet1", sheet)
@@ -416,6 +460,9 @@ func (c *PurchaseOrderController) exportExcel(w http.ResponseWriter, from, to ti
 	_ = book.SetSheetRow(sheet, "A1", &[]any{"Rekapitulasi Pengadaan"})
 	_ = book.MergeCell(sheet, "A1", "B1")
 	_ = book.SetSheetRow(sheet, "A2", &[]any{"Periode", from.Format("2006-01-02") + " s/d " + to.Format("2006-01-02")})
+	if len(supplierFilter) > 0 && strings.TrimSpace(supplierFilter[0]) != "" {
+		_ = book.SetSheetRow(sheet, "A3", &[]any{"Supplier", strings.TrimSpace(supplierFilter[0])})
+	}
 	_ = book.SetSheetRow(sheet, "A4", &[]any{"Supplier", "Total Belanja (Rp)"})
 	_ = book.SetRowStyle(sheet, 4, 4, headerStyle)
 
@@ -437,14 +484,15 @@ func (c *PurchaseOrderController) exportExcel(w http.ResponseWriter, from, to ti
 		errorJSON(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	filename := "procurement-summary-" + from.Format("2006-01-02") + "-" + to.Format("2006-01-02") + ".xlsx"
+	filename := "laporan-pengadaan_" + from.Format("2006-01-02") + "_sd_" + to.Format("2006-01-02") + ".xlsx"
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(buf.Bytes())
 }
 
-func (c *PurchaseOrderController) exportPDF(w http.ResponseWriter, from, to time.Time, totals map[string]int64) {
+func (c *PurchaseOrderController) exportPDF(w http.ResponseWriter, from, to time.Time, totals map[string]int64, supplierFilter ...string) {
 	pdf := gofpdf.New("P", "mm", "A4", "")
 	pdf.SetMargins(15, 15, 15)
 	pdf.AddPage()
@@ -455,6 +503,9 @@ func (c *PurchaseOrderController) exportPDF(w http.ResponseWriter, from, to time
 	pdf.CellFormat(180, 7, "LAPORAN REKAPITULASI PENGADAAN", "0", 1, "C", false, 0, "")
 	pdf.SetFont("Helvetica", "", 10)
 	pdf.CellFormat(180, 7, "Periode: "+from.Format("02-01-2006")+" s/d "+to.Format("02-01-2006"), "0", 1, "C", false, 0, "")
+	if len(supplierFilter) > 0 && strings.TrimSpace(supplierFilter[0]) != "" {
+		pdf.CellFormat(180, 6, "Filter Supplier: "+strings.TrimSpace(supplierFilter[0]), "0", 1, "C", false, 0, "")
+	}
 	pdf.Ln(4)
 
 	pdf.SetFont("Helvetica", "B", 10)
@@ -491,9 +542,10 @@ func (c *PurchaseOrderController) exportPDF(w http.ResponseWriter, from, to time
 		errorJSON(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	filename := "procurement-summary-" + from.Format("2006-01-02") + "-" + to.Format("2006-01-02") + ".pdf"
+	filename := "laporan-pengadaan_" + from.Format("2006-01-02") + "_sd_" + to.Format("2006-01-02") + ".pdf"
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(buf.Bytes())
 }
