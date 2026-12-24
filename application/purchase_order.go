@@ -78,6 +78,10 @@ func (s *PurchaseOrderService) UnpaidBills(page, perPage int) ([]repository.Unpa
 	return s.repo.UnpaidBills(page, perPage)
 }
 
-func (s *PurchaseOrderService) Report(from, to time.Time) (map[string]int64, error) {
-	return s.repo.Report(from, to)
+func (s *PurchaseOrderService) UnpaidBillsFiltered(page, perPage int, filter repository.UnpaidBillsFilter) ([]repository.UnpaidBillRow, int64, int64, error) {
+	return s.repo.UnpaidBillsFiltered(page, perPage, filter)
+}
+
+func (s *PurchaseOrderService) Report(from, to time.Time, supplier ...string) (map[string]int64, error) {
+	return s.repo.Report(from, to, supplier...)
 }

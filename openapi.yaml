@@ -436,6 +436,55 @@ paths:
             minimum: 1
             maximum: 100
             default: 10
+        - in: query
+          name: supplier
+          required: false
+          schema:
+            type: string
+        - in: query
+          name: status
+          required: false
+          schema:
+            type: string
+            enum: [received, received partial]
+        - in: query
+          name: from
+          required: false
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: to
+          required: false
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: min_total
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - in: query
+          name: max_total
+          required: false
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - in: query
+          name: sort_by
+          required: false
+          schema:
+            type: string
+            enum: [nomor_po, supplier, tanggal, jatuh_tempo, total]
+        - in: query
+          name: sort_order
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
       responses:
         '200':
           description: Daftar tagihan, metadata paginasi, dan grand total seluruh tagihan
@@ -586,6 +635,64 @@ paths:
         '201':
           description: Dokumen GRN berhasil dicatat
 
+  /api/v1/reports/procurement/export:
+    get:
+      tags: [Reports]
+      summary: Unduh laporan pengadaan dalam format Excel atau PDF stream
+      parameters:
+        - {name: format, in: query, required: true, schema: {type: string, enum: [excel, pdf]}}
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}}
+        - {name: supplier, in: query, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: Berkas XLSX atau PDF
+          headers:
+            Content-Disposition:
+              description: Nama berkas laporan pengadaan
+              schema: {type: string}
+            Access-Control-Expose-Headers:
+              description: Mengekspos header Content-Disposition untuk browser
+              schema: {type: string}
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+            application/pdf:
+              schema: {type: string, format: binary}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
+  /reports/procurement/export:
+    get:
+      tags: [Reports]
+      summary: Alias unduh laporan pengadaan dalam format Excel atau PDF stream
+      parameters:
+        - {name: format, in: query, required: true, schema: {type: string, enum: [excel, pdf]}}
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}}
+        - {name: supplier, in: query, required: false, schema: {type: string}}
+      responses:
+        '200':
+          description: Berkas XLSX atau PDF
+          headers:
+            Content-Disposition:
+              description: Nama berkas laporan pengadaan
+              schema: {type: string}
+            Access-Control-Expose-Headers:
+              description: Mengekspos header Content-Disposition untuk browser
+              schema: {type: string}
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: {type: string, format: binary}
+            application/pdf:
+              schema: {type: string, format: binary}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/ServerError'
+
   /api/v1/reports/procurement-summary/export.xlsx:
     get:
       tags: [Reports]
@@ -593,6 +700,7 @@ paths:
       parameters:
         - {name: from, in: query, required: true, schema: {type: string, format: date}}
         - {name: to, in: query, required: true, schema: {type: string, format: date}}
+        - {name: supplier, in: query, required: false, schema: {type: string}}
       responses:
         '200':
           description: Berkas XLSX
@@ -607,6 +715,7 @@ paths:
       parameters:
         - {name: from, in: query, required: true, schema: {type: string, format: date}}
         - {name: to, in: query, required: true, schema: {type: string, format: date}}
+        - {name: supplier, in: query, required: false, schema: {type: string}}
       responses:
         '200':
           description: Berkas PDF formal
@@ -631,6 +740,11 @@ paths:
           schema:
             type: string
             format: date
+        - name: supplier
+          in: query
+          required: false
+          schema:
+            type: string
       responses:
         '200':
           description: Rekapitulasi total belanja PO diterima
@@ -662,6 +776,12 @@ paths:
             type: string
             format: date
           example: '2026-11-30'
+        - name: supplier
+          in: query
+          required: false
+          schema:
+            type: string
+          example: 'PT Pasundan Mega Elektrik'
       responses:
         '200':
           description: Laporan pengadaan per vendor

@@ -27,8 +27,10 @@ func RegisterPurchaseOrderRoutes(route *http.ServeMux, service *application.Purc
 	route.HandleFunc("GET /storage/payment-proofs/{filename}", handler.StorageFile)
 
 	route.HandleFunc("GET /reports/procurement", handler.Report)
+	route.HandleFunc("GET /reports/procurement/export", handler.Export)
 	route.HandleFunc("GET /reports/procurement/export.xlsx", handler.Export)
 	route.HandleFunc("GET /reports/procurement/export.pdf", handler.Export)
+	route.HandleFunc("GET /v1/reports/procurement/export", handler.Export)
 	route.HandleFunc("GET /v1/reports/procurement-summary", handler.Report)
 	route.HandleFunc("GET /v1/reports/procurement-summary/export.xlsx", handler.Export)
 	route.HandleFunc("GET /v1/reports/procurement-summary/export.pdf", handler.Export)

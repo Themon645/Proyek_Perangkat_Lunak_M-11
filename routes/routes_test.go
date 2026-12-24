@@ -15,8 +15,13 @@ func TestRegisterAllowsFrontendPreflight(t *testing.T) {
 	Register(nil).ServeHTTP(res, req)
 
 	if res.Code != http.StatusNoContent ||
-		res.Header().Get("Access-Control-Allow-Origin") != "http://localhost:5173" {
-		t.Fatalf("preflight: got status %d and origin %q", res.Code, res.Header().Get("Access-Control-Allow-Origin"))
+		res.Header().Get("Access-Control-Allow-Origin") != "http://localhost:5173" ||
+		res.Header().Get("Access-Control-Expose-Headers") != "Content-Disposition" {
+		t.Fatalf("preflight: got status %d, origin %q, expose %q",
+			res.Code,
+			res.Header().Get("Access-Control-Allow-Origin"),
+			res.Header().Get("Access-Control-Expose-Headers"),
+		)
 	}
 }
 
